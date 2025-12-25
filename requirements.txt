@@ -1,0 +1,17 @@
+# Tile Classification Training Requirements
+# Compatible with Python 3.10+
+
+# Deep Learning Framework
+tensorflow>=2.15.0,<2.16.0
+
+# Image Processing
+pillow>=10.4.0,<10.5.0
+
+# Numerical Computing
+numpy>=1.26.0,<1.27.0
+
+# Machine Learning Utilities
+scikit-learn>=1.5.0,<1.6.0
+
+# CoreML Conversion (iOS Deployment)
+coremltools>=7.2.0,<7.3.0

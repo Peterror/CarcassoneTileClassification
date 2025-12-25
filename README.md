@@ -1,0 +1,215 @@
+# Carcassonne Tile Classification
+
+MobileNetV2-based deep learning model for classifying Carcassonne tile edges and features. Part of the Carcassonne AR pipeline for real-time tile recognition on iOS.
+
+## Overview
+
+This project trains a multi-output neural network to classify:
+- **Edge types** (4 directions): Field, Road, City, River
+- **Tile features**: Shield, Monastery, Separated Cities
+
+The trained model is exported to CoreML for seamless integration with iOS applications.
+
+**Training Environment:** Windows PC with RTX 3080, Python + CUDA, TensorFlow/Keras
+**Target Platform:** iOS (CoreML)
+**Dataset:** 336 photos covering 84 unique tile types (72 base + 12 river expansion)
+
+## Workflow Pipeline
+
+This project fits into the broader Carcassonne AR workflow:
+
+```
+AR Pipeline → Tile Detection → [Tile Classification] → Game Logic
+```
+
+1. **AR Pipeline**: Camera feed and world tracking
+2. **Tile Detection**: Locates tiles in the scene
+3. **Tile Classification** (this project): Identifies tile type and orientation
+4. **Game Logic**: Validates placement and manages game state
+
+## Installation
+
+### Requirements
+
+- Python 3.10+
+- CUDA-compatible GPU (recommended for training)
+- 336 labeled tile photos in `raw_photos/`
+
+### Setup
+
+```bash
+# Install dependencies
+pip install -r requirements.txt
+
+# Verify GPU availability (optional but recommended)
+python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU'))"
+```
+
+## Quick Start
+
+### 1. Prepare Your Data
+
+Place your tile photos in `raw_photos/`. Filename format:
+
+```
+{N}{E}{S}{W}[modifiers][_duplicateNum].ext
+```
+
+- **Positions 1-4**: Edge types (`c`=city, `r`=road, `w`=river, `g`=field)
+- **Modifiers**: `s`=shield, `m`=monastery, `X`=separated cities
+- **Duplicate counter**: `_1`, `_2`, etc. (optional)
+
+Example: `wcwcXm_1.jpeg` = River-City-River-City with separated cities and monastery, duplicate #1
+
+### 2. Parse Labels
+
+Extract labels from filenames:
+
+```bash
+python scripts/parse_labels.py
+```
+
+This creates `processed/labels.json` and displays edge/feature distribution.
+
+### 3. Preprocess Images
+
+Detect tiles on white background, crop, and resize to 128×128:
+
+```bash
+python scripts/preprocess.py
+```
+
+Outputs preprocessed images to `processed/images/`.
+
+### 4. Train Model
+
+Run two-phase training (frozen base → fine-tuning):
+
+```bash
+python scripts/train.py
+```
+
+Monitor progress with TensorBoard:
+
+```bash
+tensorboard --logdir logs
+```
+
+Training typically takes 10-20 minutes on RTX 3080.
+
+### 5. Convert to CoreML
+
+Export the trained model for iOS:
+
+```bash
+python scripts/convert_coreml.py
+```
+
+Output: `output/CarcassonneTileClassifier.mlpackage` (~6-8 MB with FP16 quantization)
+
+## iOS Integration
+
+### Adding to Xcode
+
+1. Drag `CarcassonneTileClassifier.mlpackage` into your Xcode project
+2. Xcode auto-generates Swift interface: `CarcassonneTileClassifier`
+3. Use in code:
+
+```swift
+import CoreML
+import Vision
+
+let model = try CarcassonneTileClassifier(configuration: MLModelConfiguration())
+let vnModel = try VNCoreMLModel(for: model.model)
+
+let request = VNCoreMLRequest(model: vnModel) { request, error in
+    guard let results = request.results as? [VNClassificationObservation] else { return }
+    // Process edge and feature predictions
+}
+```
+
+### Model Inputs/Outputs
+
+**Input:**
+- `tile_image`: 128×128 RGB image (auto-normalized 0-1)
+
+**Outputs:**
+- `north_edge`, `east_edge`, `south_edge`, `west_edge`: Softmax probabilities [field, road, city, river]
+- `has_shield`, `has_monastery`, `has_separated_cities`: Sigmoid probabilities (threshold: 0.5)
+
+## Project Structure
+
+```
+CarcassoneTileClassification/
+├── raw_photos/              # Original tile photos (336 images)
+├── scripts/
+│   ├── enums.py             # EdgeType and TileFeature enums
+│   ├── parse_labels.py      # Extract labels from filenames
+│   ├── preprocess.py        # Image preprocessing pipeline
+│   ├── generator.py         # Data generator with augmentation
+│   ├── model.py             # MobileNetV2 architecture
+│   ├── train.py             # Training script
+│   └── convert_coreml.py    # CoreML export
+├── processed/
+│   ├── images/              # Preprocessed 128×128 PNGs
+│   └── labels.json          # Parsed labels
+├── models/                  # Saved checkpoints (.keras)
+├── logs/                    # TensorBoard logs
+├── output/                  # Final CoreML model (.mlpackage)
+├── requirements.txt         # Python dependencies
+├── .gitignore
+├── LICENSE                  # MIT License
+└── README.md
+```
+
+## Model Architecture
+
+```
+Input (128×128×3)
+    ↓
+MobileNetV2 Base (ImageNet pretrained)
+    ↓
+GlobalAveragePooling2D
+    ↓
+Dense(256, ReLU) + Dropout(0.3)
+    ↓
+┌───┴───┬───────┬───────┬───────┬─────────┬───────────┬───────────┐
+↓       ↓       ↓       ↓       ↓         ↓           ↓
+North   East    South   West    Shield    Monastery   Separated
+(softmax×4 outputs + sigmoid×3 outputs)
+```
+
+**Training Strategy:**
+1. Freeze MobileNetV2 base, train classification heads (30 epochs, lr=1e-4)
+2. Unfreeze top 30 layers, fine-tune (20 epochs, lr=1e-5)
+
+## Target Performance
+
+| Output | Target Accuracy |
+|--------|----------------|
+| Edge classification | >95% |
+| Shield detection | >95% |
+| Monastery detection | >98% |
+| Separated cities | >90% |
+
+## Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| Parse errors on filenames | Fix filename to match `{N}{E}{S}{W}[mods]` convention |
+| Low river edge accuracy | Fewer samples; handled by automatic class weighting |
+| Overfitting (train >> val) | Increase dropout or add more augmentation |
+| Separated cities low accuracy | Subtle visual feature; may need more data |
+| CoreML conversion fails | Use TensorFlow 2.15+ and coremltools 7.x |
+
+## License
+
+MIT License - see [LICENSE](LICENSE) for details.
+
+Copyright (c) 2025 Peterror
+
+## Acknowledgments
+
+- **MobileNetV2**: Pretrained on ImageNet via TensorFlow/Keras
+- **Carcassonne**: Tile designs © Hans im Glück Verlag
+- **Dataset**: 336 manually photographed tiles for this project
