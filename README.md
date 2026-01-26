@@ -12,7 +12,7 @@ The trained model is exported to CoreML for seamless integration with iOS applic
 
 **Training Environment:** Windows PC with RTX 3080, Python + CUDA, TensorFlow/Keras
 **Target Platform:** iOS (CoreML)
-**Dataset:** 336 photos covering 84 unique tile types (72 base + 12 river expansion)
+**Dataset:** 749 photos covering 84 unique tile types (72 base + 12 river expansion)
 
 ## Workflow Pipeline
 
@@ -33,7 +33,7 @@ AR Pipeline → Tile Detection → [Tile Classification] → Game Logic
 
 - Python 3.10+
 - CUDA-compatible GPU (recommended for training)
-- 336 labeled tile photos in `raw_photos/`
+- Labeled tile photos in `raw_photos/`
 
 ### Setup
 
@@ -141,7 +141,7 @@ let request = VNCoreMLRequest(model: vnModel) { request, error in
 
 ```
 CarcassoneTileClassification/
-├── raw_photos/              # Original tile photos (336 images)
+├── raw_photos/              # Original tile photos
 ├── scripts/
 │   ├── enums.py             # EdgeType and TileFeature enums
 │   ├── parse_labels.py      # Extract labels from filenames
@@ -149,7 +149,10 @@ CarcassoneTileClassification/
 │   ├── generator.py         # Data generator with augmentation
 │   ├── model.py             # MobileNetV2 architecture
 │   ├── train.py             # Training script
-│   └── convert_coreml.py    # CoreML export
+│   ├── evaluate.py          # Model evaluation with confusion matrices
+│   ├── convert_coreml.py    # CoreML export
+│   ├── extract_tiles_from_yolo.py  # Extract tiles from YOLO OBB detections
+│   └── rename_photos.py     # Rename LabelStudio exports to naming convention
 ├── processed/
 │   ├── images/              # Preprocessed 128×128 PNGs
 │   └── labels.json          # Parsed labels
@@ -180,8 +183,8 @@ North   East    South   West    Shield    Monastery   Separated
 ```
 
 **Training Strategy:**
-1. Freeze MobileNetV2 base, train classification heads (30 epochs, lr=1e-4)
-2. Unfreeze top 30 layers, fine-tune (20 epochs, lr=1e-5)
+1. Freeze MobileNetV2 base, train classification heads (80 epochs, lr=1e-4)
+2. Unfreeze top 30 layers, fine-tune (60 epochs, lr=1e-5)
 
 ## Target Performance
 
@@ -200,16 +203,16 @@ North   East    South   West    Shield    Monastery   Separated
 | Low river edge accuracy | Fewer samples; handled by automatic class weighting |
 | Overfitting (train >> val) | Increase dropout or add more augmentation |
 | Separated cities low accuracy | Subtle visual feature; may need more data |
-| CoreML conversion fails | Use TensorFlow 2.15+ and coremltools 7.x |
+| CoreML conversion fails | Use TensorFlow 2.20+ and coremltools 9.x |
 
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.
 
-Copyright (c) 2025 Peterror
+Copyright (c) 2025-2026 Peterror
 
 ## Acknowledgments
 
 - **MobileNetV2**: Pretrained on ImageNet via TensorFlow/Keras
 - **Carcassonne**: Tile designs © Hans im Glück Verlag
-- **Dataset**: 336 manually photographed tiles for this project
+- **Dataset**: Manually photographed tiles for this project
