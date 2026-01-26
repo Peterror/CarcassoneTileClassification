@@ -45,8 +45,8 @@ def calculate_class_weights(labels: list) -> dict:
 def main():
     # Configuration
     BATCH_SIZE = 32
-    EPOCHS_PHASE1 = 30  # Frozen base
-    EPOCHS_PHASE2 = 20  # Fine-tuning
+    EPOCHS_PHASE1 = 80  # Frozen base (early stopping will prevent overfitting)
+    EPOCHS_PHASE2 = 60  # Fine-tuning
     LEARNING_RATE_PHASE1 = 1e-4
     LEARNING_RATE_PHASE2 = 1e-5
     VALIDATION_SPLIT = 0.2
@@ -91,7 +91,7 @@ def main():
         image_dir=image_dir,
         labels=val_labels,
         batch_size=BATCH_SIZE,
-        augment=False,
+        augment=True,  # Enable augmentation to test all orientations
         shuffle=False
     )
 
@@ -191,15 +191,14 @@ def main():
     metrics = dict(zip(model.metrics_names, results))
 
     print(f"\nOverall loss: {metrics['loss']:.4f}")
-    print(f"\nEdge Accuracies:")
-    print(f"  North: {metrics['north_edge_accuracy']:.2%}")
-    print(f"  East:  {metrics['east_edge_accuracy']:.2%}")
-    print(f"  South: {metrics['south_edge_accuracy']:.2%}")
-    print(f"  West:  {metrics['west_edge_accuracy']:.2%}")
-    print(f"\nFeature Accuracies:")
-    print(f"  Shield:    {metrics['has_shield_accuracy']:.2%}")
-    print(f"  Monastery: {metrics['has_monastery_accuracy']:.2%}")
-    print(f"  Separated: {metrics['has_separated_cities_accuracy']:.2%}")
+
+    # Print all available metrics
+    print("\nAll metrics:")
+    for name, value in metrics.items():
+        if 'accuracy' in name.lower():
+            print(f"  {name}: {value:.2%}")
+        elif 'loss' in name.lower():
+            print(f"  {name}: {value:.4f}")
 
     # Save final model
     model.save(model_dir / 'final_model.keras')

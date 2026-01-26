@@ -113,15 +113,16 @@ class TileDataGenerator(keras.utils.Sequence):
             img = img.rotate(-90 * rotation_steps, expand=False)
             label = self._rotate_labels_cw(label, rotation_steps)
 
-        # Random horizontal flip (50% chance)
-        if random.random() < 0.5:
-            img = img.transpose(Image.FLIP_LEFT_RIGHT)
-            label = self._flip_labels_horizontal(label)
+        # All flips disabled - combined with rotations they confuse E/W distinction
+        # # Random horizontal flip (50% chance)
+        # if random.random() < 0.5:
+        #     img = img.transpose(Image.FLIP_LEFT_RIGHT)
+        #     label = self._flip_labels_horizontal(label)
 
-        # Random vertical flip (50% chance)
-        if random.random() < 0.5:
-            img = img.transpose(Image.FLIP_TOP_BOTTOM)
-            label = self._flip_labels_vertical(label)
+        # # Random vertical flip (50% chance)
+        # if random.random() < 0.5:
+        #     img = img.transpose(Image.FLIP_TOP_BOTTOM)
+        #     label = self._flip_labels_vertical(label)
 
         # Brightness variation (80% to 120%)
         if random.random() < 0.5:
