@@ -38,6 +38,15 @@ class TileDataGenerator(keras.utils.Sequence):
         self.augment = augment
         self.shuffle = shuffle
 
+        # Preload all images into memory (~37MB for 749 128×128 images)
+        self._image_cache = {}
+        for label in labels:
+            stem = Path(label['filename']).stem
+            if stem not in self._image_cache:
+                img_path = self.image_dir / f"{stem}.png"
+                self._image_cache[stem] = Image.open(img_path).convert('RGB')
+        print(f"Cached {len(self._image_cache)} images in memory")
+
         # Each image produces 8 variants: 4 rotations x 2 mirror states
         self.indices = []
         for i in range(len(labels)):
@@ -63,9 +72,8 @@ class TileDataGenerator(keras.utils.Sequence):
         for i, mirror, rotation in batch_indices:
             label = self._deep_copy_label(self.labels[i])
 
-            # Load image
-            img_path = self.image_dir / f"{Path(label['filename']).stem}.png"
-            img = Image.open(img_path).convert('RGB')
+            # Load image from cache
+            img = self._image_cache[Path(label['filename']).stem].copy()
 
             # Deterministic horizontal mirror
             if mirror:

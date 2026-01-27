@@ -205,22 +205,22 @@ North   East    South   West    Shield    Monastery   Separated
 
 ## Target Performance
 
-| Output | Target Accuracy |
-|--------|----------------|
-| Edge classification | >95% |
-| Shield detection | >95% |
-| Monastery detection | >98% |
-| Separated cities | >90% |
+| Output              | Target Accuracy |
+|---------------------|-----------------|
+| Edge classification | >95%            |
+| Shield detection    | >95%            |
+| Monastery detection | >98%            |
+| Separated cities    | >95%            |
 
 ## Troubleshooting
 
-| Issue | Solution |
-|-------|----------|
-| Parse errors on filenames | Fix filename to match `{N}{E}{S}{W}[mods]` convention |
-| Low river edge accuracy | Fewer samples; handled by automatic class weighting |
-| Overfitting (train >> val) | Increase dropout or add more augmentation |
-| Separated cities low accuracy | Subtle visual feature; may need more data |
-| CoreML conversion fails | Use TensorFlow 2.20+ and coremltools 9.x |
+| Issue                         | Solution                                              |
+|-------------------------------|-------------------------------------------------------|
+| Parse errors on filenames     | Fix filename to match `{N}{E}{S}{W}[mods]` convention |
+| Low river edge accuracy       | Fewer samples; handled by automatic class weighting   |
+| Overfitting (train >> val)    | Increase dropout or add more augmentation             |
+| Separated cities low accuracy | Subtle visual feature; may need more data             |
+| CoreML conversion fails       | Use TensorFlow 2.20+ and coremltools 9.x              |
 
 ## License
 
