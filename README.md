@@ -27,7 +27,7 @@ AR Pipeline → Tile Detection → [Tile Classification] → Game Logic
 3. **Tile Classification** (this project): Identifies tile type and orientation
 4. **Game Logic**: Validates placement and manages game state
 
-## Installation
+## Setup
 
 ### Requirements
 
@@ -35,17 +35,23 @@ AR Pipeline → Tile Detection → [Tile Classification] → Game Logic
 - CUDA-compatible GPU (recommended for training)
 - Labeled tile photos in `raw_photos/`
 
-### Setup
+### Environment
 
 ```bash
-# Install dependencies
+# Create and activate a virtual environment
+python -m venv venv
+source venv/bin/activate
+
+# Install dependencies (includes CUDA support for TensorFlow)
 pip install -r requirements.txt
 
-# Verify GPU availability (optional but recommended)
+# Verify GPU is available
 python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU'))"
 ```
 
-## Quick Start
+If the GPU check prints an empty list, verify your NVIDIA drivers and CUDA toolkit are installed.
+
+## Training
 
 ### 1. Prepare Your Data
 
@@ -63,43 +69,54 @@ Example: `wcwcXm_1.jpeg` = River-City-River-City with separated cities and monas
 
 ### 2. Parse Labels
 
-Extract labels from filenames:
-
 ```bash
 python scripts/parse_labels.py
 ```
 
-This creates `processed/labels.json` and displays edge/feature distribution.
+Extracts labels from filenames into `processed/labels.json` and displays edge/feature distribution.
 
 ### 3. Preprocess Images
-
-Detect tiles on white background, crop, and resize to 128×128:
 
 ```bash
 python scripts/preprocess.py
 ```
 
-Outputs preprocessed images to `processed/images/`.
+Crops and resizes images to 128×128. Outputs to `processed/images/`.
 
 ### 4. Train Model
-
-Run two-phase training (frozen base → fine-tuning):
 
 ```bash
 python scripts/train.py
 ```
 
-Monitor progress with TensorBoard:
+Training runs in two phases:
+1. **Frozen base** — MobileNetV2 weights are frozen, only classification heads train (80 epochs, lr=1e-4)
+2. **Fine-tuning** — Top 30 MobileNetV2 layers are unfrozen and trained together (60 epochs, lr=1e-5)
+
+Both phases use early stopping and learning rate reduction on plateau. The data generator deterministically produces 8 variants per image (4 rotations × 2 mirror states) with additional random augmentations (brightness, contrast, saturation, hue, noise, blur, scale, and meeple-occlusion simulation).
+
+Training is seeded (`SEED = 42`) for reproducibility across `random`, `numpy`, and `tensorflow`.
+
+Monitor progress:
 
 ```bash
 tensorboard --logdir logs
 ```
 
-Training typically takes 10-20 minutes on RTX 3080.
+Checkpoints are saved to `models/`:
+- `best_model.keras` — Best validation loss during training
+- `phase1_model.keras` — After frozen base phase
+- `final_model.keras` — After fine-tuning
 
-### 5. Convert to CoreML
+### 5. Evaluate
 
-Export the trained model for iOS:
+```bash
+python scripts/evaluate.py
+```
+
+Generates per-head confusion matrices for detailed error analysis.
+
+### 6. Convert to CoreML
 
 ```bash
 python scripts/convert_coreml.py

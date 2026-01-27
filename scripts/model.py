@@ -99,7 +99,7 @@ def compile_model(model: Model, learning_rate: float = 1e-4) -> None:
         'east_edge': 1.0,
         'south_edge': 1.0,
         'west_edge': 1.0,
-        'has_shield': 0.5,
+        'has_shield': 1.0,
         'has_monastery': 0.5,
         'has_separated_cities': 0.5
     }
