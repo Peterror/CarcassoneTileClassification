@@ -1,11 +1,12 @@
 """
-Data generator with rotation-aware augmentation.
-Tiles are photographed at exact 0°/90°/180°/270° rotations.
+Data generator with deterministic mirroring and rotation-aware augmentation.
+Each image produces 4x variants via 90° rotations and 2x via horizontal mirror,
+yielding 8x effective dataset size.
 """
 
 import numpy as np
 from tensorflow import keras
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 import json
 from pathlib import Path
 import random
@@ -36,13 +37,19 @@ class TileDataGenerator(keras.utils.Sequence):
         self.input_size = input_size
         self.augment = augment
         self.shuffle = shuffle
-        self.indices = list(range(len(labels)))
+
+        # Each image produces 8 variants: 4 rotations x 2 mirror states
+        self.indices = []
+        for i in range(len(labels)):
+            for rotation in range(4):
+                self.indices.append((i, False, rotation))  # Original
+                self.indices.append((i, True, rotation))   # Mirrored
 
         if shuffle:
             random.shuffle(self.indices)
 
     def __len__(self):
-        return len(self.labels) // self.batch_size
+        return len(self.indices) // self.batch_size
 
     def __getitem__(self, idx):
         batch_indices = self.indices[idx * self.batch_size:(idx + 1) * self.batch_size]
@@ -53,14 +60,24 @@ class TileDataGenerator(keras.utils.Sequence):
             'has_shield': [], 'has_monastery': [], 'has_separated_cities': []
         }
 
-        for i in batch_indices:
+        for i, mirror, rotation in batch_indices:
             label = self._deep_copy_label(self.labels[i])
 
             # Load image
             img_path = self.image_dir / f"{Path(label['filename']).stem}.png"
             img = Image.open(img_path).convert('RGB')
 
-            # Apply augmentation (modifies label in place)
+            # Deterministic horizontal mirror
+            if mirror:
+                img = img.transpose(Image.FLIP_LEFT_RIGHT)
+                label = self._flip_labels_horizontal(label)
+
+            # Deterministic 90° rotation
+            if rotation > 0:
+                img = img.rotate(-90 * rotation, expand=False)
+                label = self._rotate_labels_cw(label, rotation)
+
+            # Apply remaining augmentations (brightness, contrast, small rotation)
             if self.augment:
                 img, label = self._augment(img, label)
 
@@ -97,32 +114,9 @@ class TileDataGenerator(keras.utils.Sequence):
 
     def _augment(self, img: Image.Image, label: dict) -> tuple:
         """
-        Apply augmentations with label adjustment.
-
-        Augmentations:
-        - 90° rotations (with label rotation)
-        - Horizontal/vertical flip (with label swap)
-        - Brightness/contrast variation
-        - Small rotation for noise robustness
+        Apply random augmentations for environmental variance.
+        90° rotations and mirroring are handled deterministically in __getitem__.
         """
-
-        # Random 90° rotation (0, 90, 180, or 270 degrees)
-        rotation_steps = random.randint(0, 3)
-        if rotation_steps > 0:
-            # PIL rotates counterclockwise, we want clockwise effect on labels
-            img = img.rotate(-90 * rotation_steps, expand=False)
-            label = self._rotate_labels_cw(label, rotation_steps)
-
-        # All flips disabled - combined with rotations they confuse E/W distinction
-        # # Random horizontal flip (50% chance)
-        # if random.random() < 0.5:
-        #     img = img.transpose(Image.FLIP_LEFT_RIGHT)
-        #     label = self._flip_labels_horizontal(label)
-
-        # # Random vertical flip (50% chance)
-        # if random.random() < 0.5:
-        #     img = img.transpose(Image.FLIP_TOP_BOTTOM)
-        #     label = self._flip_labels_vertical(label)
 
         # Brightness variation (80% to 120%)
         if random.random() < 0.5:
@@ -134,13 +128,78 @@ class TileDataGenerator(keras.utils.Sequence):
             factor = random.uniform(0.85, 1.15)
             img = ImageEnhance.Contrast(img).enhance(factor)
 
+        # Saturation variation (70% to 130%)
+        if random.random() < 0.4:
+            factor = random.uniform(0.7, 1.3)
+            img = ImageEnhance.Color(img).enhance(factor)
+
+        # Hue shift (±10 in 0-255 HSV space, ~±14°)
+        if random.random() < 0.3:
+            img_hsv = np.array(img.convert('HSV'))
+            shift = random.randint(-10, 10)
+            img_hsv[:, :, 0] = (img_hsv[:, :, 0].astype(int) + shift) % 256
+            img = Image.fromarray(img_hsv, 'HSV').convert('RGB')
+
+        # Gaussian noise (simulates camera sensor noise in indoor lighting)
+        if random.random() < 0.3:
+            img_array = np.array(img, dtype=np.float32)
+            sigma = random.uniform(5, 15)
+            noise = np.random.normal(0, sigma, img_array.shape)
+            img = Image.fromarray(np.clip(img_array + noise, 0, 255).astype(np.uint8))
+
+        # Gaussian blur (slight focus softness)
+        if random.random() < 0.2:
+            radius = random.uniform(0.5, 1.0)
+            img = img.filter(ImageFilter.GaussianBlur(radius=radius))
+
+        # Scale/crop variation (simulates imperfect YOLO crop, ±10%)
+        if random.random() < 0.3:
+            w, h = img.size
+            scale = random.uniform(0.9, 1.1)
+            new_w, new_h = int(w * scale), int(h * scale)
+            img = img.resize((new_w, new_h), Image.BILINEAR)
+            if scale > 1.0:
+                left = (new_w - w) // 2
+                top = (new_h - h) // 2
+                img = img.crop((left, top, left + w, top + h))
+            else:
+                padded = Image.new('RGB', (w, h), (255, 255, 255))
+                padded.paste(img, ((w - new_w) // 2, (h - new_h) // 2))
+                img = padded
+
         # Small rotation for noise robustness (±3°)
-        # This doesn't affect labels since it's minor
         if random.random() < 0.3:
             angle = random.uniform(-3, 3)
             img = img.rotate(angle, expand=False, fillcolor=(255, 255, 255))
 
+        # Random erasing (simulates pawn/meeple occlusion)
+        if random.random() < 0.5:
+            img = self._random_erase(img)
+
         return img, label
+
+    def _random_erase(self, img: Image.Image) -> Image.Image:
+        """Simulate pawn occlusion with 1-2 colored rectangles."""
+        img = img.copy()
+        draw = ImageDraw.Draw(img)
+        w, h = img.size
+
+        meeple_colors = [
+            (200, 30, 30),   # Red
+            (30, 80, 200),   # Blue
+            (220, 200, 30),  # Yellow
+            (30, 160, 50),   # Green
+            (40, 40, 40),    # Black
+        ]
+
+        area_ratio = random.uniform(0.10, 0.20)
+        erase_size = int((w * h * area_ratio) ** 0.5)
+        x1 = random.randint(0, w - erase_size)
+        y1 = random.randint(0, h - erase_size)
+        draw.rectangle([x1, y1, x1 + erase_size, y1 + erase_size],
+                       fill=random.choice(meeple_colors))
+
+        return img
 
     def _rotate_labels_cw(self, label: dict, steps: int) -> dict:
         """
@@ -174,19 +233,6 @@ class TileDataGenerator(keras.utils.Sequence):
                 'east': edges['west'],
                 'south': edges['south'],
                 'west': edges['east']
-            }
-        }
-
-    def _flip_labels_vertical(self, label: dict) -> dict:
-        """Swap north and south edges for vertical flip."""
-        edges = label['edges']
-        return {
-            **label,
-            'edges': {
-                'north': edges['south'],
-                'east': edges['east'],
-                'south': edges['north'],
-                'west': edges['west']
             }
         }
 

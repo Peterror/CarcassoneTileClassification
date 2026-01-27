@@ -4,14 +4,22 @@ Two-phase training: frozen base, then fine-tuning.
 """
 
 import json
+import random
 from pathlib import Path
 from sklearn.model_selection import train_test_split
+import numpy as np
 import tensorflow as tf
 from tensorflow import keras
 
 from enums import EdgeType
 from model import create_tile_classifier, compile_model
 from generator import TileDataGenerator
+
+# Reproducibility seed
+SEED = 42
+random.seed(SEED)
+np.random.seed(SEED)
+tf.random.set_seed(SEED)
 
 
 def calculate_class_weights(labels: list) -> dict:
@@ -187,18 +195,25 @@ def main():
     print("FINAL EVALUATION")
     print("=" * 60)
 
-    results = model.evaluate(val_gen, verbose=1)
-    metrics = dict(zip(model.metrics_names, results))
+    metrics = model.evaluate(val_gen, verbose=1, return_dict=True)
 
     print(f"\nOverall loss: {metrics['loss']:.4f}")
 
-    # Print all available metrics
-    print("\nAll metrics:")
-    for name, value in metrics.items():
-        if 'accuracy' in name.lower():
-            print(f"  {name}: {value:.2%}")
-        elif 'loss' in name.lower():
-            print(f"  {name}: {value:.4f}")
+    # Print per-head loss and accuracy pairs
+    heads = [
+        'north_edge', 'east_edge', 'south_edge', 'west_edge',
+        'has_shield', 'has_monastery', 'has_separated_cities'
+    ]
+    print("\nPer-head metrics:")
+    for head in heads:
+        loss = metrics.get(f'{head}_loss', metrics.get(f'{head}_binary_crossentropy'))
+        acc = metrics.get(f'{head}_accuracy')
+        parts = []
+        if loss is not None:
+            parts.append(f"loss={loss:.4f}")
+        if acc is not None:
+            parts.append(f"accuracy={acc:.2%}")
+        print(f"  {head}: {', '.join(parts)}")
 
     # Save final model
     model.save(model_dir / 'final_model.keras')
