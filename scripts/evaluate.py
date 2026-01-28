@@ -668,7 +668,7 @@ def visualize_augmented_dataset(labels_file, image_dir, output_dir):
         image_dir=image_dir,
         labels=val_labels,
         batch_size=32,
-        augment=True,
+        augment=False,
         shuffle=False
     )
 

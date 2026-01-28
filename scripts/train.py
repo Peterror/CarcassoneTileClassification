@@ -186,7 +186,7 @@ Examples:
         image_dir=image_dir,
         labels=val_labels,
         batch_size=BATCH_SIZE,
-        augment=True,
+        augment=False,
         shuffle=False
     )
 
