@@ -38,13 +38,21 @@ class TileDataGenerator(keras.utils.Sequence):
         self.augment = augment
         self.shuffle = shuffle
 
-        # Preload all images into memory (~37MB for 749 128×128 images)
+        # Preload all images into memory (<1GB for 749x8 128×128 images)
         self._image_cache = {}
         for label in labels:
-            stem = Path(label['filename']).stem
-            if stem not in self._image_cache:
-                img_path = self.image_dir / f"{stem}.png"
-                self._image_cache[stem] = Image.open(img_path).convert('RGB')
+            filename = label['filename']
+            # Handle namespaced filenames (e.g., "expansion/tile.jpg" -> "expansion/tile.png")
+            if '/' in filename:
+                namespace, base_filename = filename.split('/', 1)
+                cache_key = f"{namespace}/{Path(base_filename).stem}"
+                img_path = self.image_dir / namespace / f"{Path(base_filename).stem}.png"
+            else:
+                cache_key = Path(filename).stem
+                img_path = self.image_dir / f"{cache_key}.png"
+
+            if cache_key not in self._image_cache:
+                self._image_cache[cache_key] = Image.open(img_path).convert('RGB')
         print(f"Cached {len(self._image_cache)} images in memory")
 
         # Each image produces 8 variants: 4 rotations x 2 mirror states
@@ -72,8 +80,15 @@ class TileDataGenerator(keras.utils.Sequence):
         for i, mirror, rotation in batch_indices:
             label = self._deep_copy_label(self.labels[i])
 
-            # Load image from cache
-            img = self._image_cache[Path(label['filename']).stem].copy()
+            # Load image from cache (handle namespaced filenames)
+            filename = label['filename']
+            if '/' in filename:
+                namespace, base_filename = filename.split('/', 1)
+                cache_key = f"{namespace}/{Path(base_filename).stem}"
+            else:
+                cache_key = Path(filename).stem
+
+            img = self._image_cache[cache_key].copy()
 
             # Deterministic horizontal mirror
             if mirror:
@@ -124,7 +139,14 @@ class TileDataGenerator(keras.utils.Sequence):
         """
         Apply random augmentations for environmental variance.
         90° rotations and mirroring are handled deterministically in __getitem__.
+
+        Order matters: meeple occlusion is applied first so color variations
+        affect the meeple too, making it look more natural.
         """
+
+        # Random erasing (simulates pawn/meeple occlusion) - FIRST, so color variations affect it
+        if random.random() < 0.5:
+            img = self._random_erase(img)
 
         # Brightness variation (80% to 120%)
         if random.random() < 0.5:
@@ -179,10 +201,6 @@ class TileDataGenerator(keras.utils.Sequence):
         if random.random() < 0.3:
             angle = random.uniform(-3, 3)
             img = img.rotate(angle, expand=False, fillcolor=(255, 255, 255))
-
-        # Random erasing (simulates pawn/meeple occlusion)
-        if random.random() < 0.5:
-            img = self._random_erase(img)
 
         return img, label
 

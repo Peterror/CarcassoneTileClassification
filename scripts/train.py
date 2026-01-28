@@ -5,6 +5,7 @@ Two-phase training: frozen base, then fine-tuning.
 
 import json
 import random
+import argparse
 from pathlib import Path
 from sklearn.model_selection import train_test_split
 import numpy as np
@@ -50,7 +51,68 @@ def calculate_class_weights(labels: list) -> dict:
     return weights
 
 
+def load_labels_from_files(label_files: list) -> list:
+    """Load and merge labels from multiple JSON files."""
+    all_labels = []
+    for label_file in label_files:
+        label_path = Path(label_file)
+        if not label_path.exists():
+            raise FileNotFoundError(f"Label file not found: {label_path}")
+
+        with open(label_path) as f:
+            labels = json.load(f)
+            all_labels.extend(labels)
+            print(f"  Loaded {len(labels)} samples from {label_path}")
+
+    return all_labels
+
+
 def main():
+    parser = argparse.ArgumentParser(
+        description='Train tile classifier with two-phase training',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Default usage (single dataset split into train/val)
+  python train.py
+
+  # Multiple main datasets (all split into train/val)
+  python train.py --labels processed/base_labels.json processed/expansion_labels.json
+
+  # Main dataset + train-only augmentation data
+  python train.py --labels processed/labels.json --train-only processed/augmented_labels.json
+
+  # Multiple of each
+  python train.py --labels base.json expansion.json --train-only extra1.json extra2.json
+
+  # Custom image directory
+  python train.py --image-dir processed/images --labels processed/labels.json
+        """
+    )
+
+    parser.add_argument(
+        '--labels',
+        nargs='+',
+        default=['processed/labels.json'],
+        help='Label JSON file(s) to split into train/validation (default: processed/labels.json)'
+    )
+
+    parser.add_argument(
+        '--train-only',
+        nargs='+',
+        default=[],
+        help='Additional label JSON file(s) to include ONLY in training (not validation)'
+    )
+
+    parser.add_argument(
+        '--image-dir',
+        type=str,
+        default='processed/images',
+        help='Directory containing preprocessed images (default: processed/images)'
+    )
+
+    args = parser.parse_args()
+
     # Configuration
     BATCH_SIZE = 32
     EPOCHS_PHASE1 = 80  # Frozen base (early stopping will prevent overfitting)
@@ -60,28 +122,53 @@ def main():
     VALIDATION_SPLIT = 0.2
 
     # Paths
-    labels_file = Path('processed/labels.json')
-    image_dir = Path('processed/images')
+    image_dir = Path(args.image_dir)
     model_dir = Path('models')
     log_dir = Path('logs')
 
     model_dir.mkdir(exist_ok=True)
     log_dir.mkdir(exist_ok=True)
 
-    # Load labels
-    with open(labels_file) as f:
-        all_labels = json.load(f)
+    # Validate image directory
+    if not image_dir.exists():
+        print(f"Error: Image directory '{image_dir}' does not exist")
+        return
 
-    print(f"Total samples: {len(all_labels)}")
+    print("=" * 60)
+    print("LOADING DATASETS")
+    print("=" * 60)
 
-    # Train/validation split (stratified by edge combinations would be ideal,
-    # but random split is acceptable for this dataset size)
-    train_labels, val_labels = train_test_split(
-        all_labels,
+    # Load main labels (will be split into train/val)
+    print("\nMain datasets (split into train/validation):")
+    main_labels = load_labels_from_files(args.labels)
+    print(f"Total main samples: {len(main_labels)}")
+
+    # Load train-only labels (only for training)
+    train_only_labels = []
+    if args.train_only:
+        print("\nTrain-only datasets (not used for validation):")
+        train_only_labels = load_labels_from_files(args.train_only)
+        print(f"Total train-only samples: {len(train_only_labels)}")
+
+    # Split main labels into train/validation
+    train_labels_from_main, val_labels = train_test_split(
+        main_labels,
         test_size=VALIDATION_SPLIT,
         random_state=42
     )
-    print(f"Train: {len(train_labels)}, Validation: {len(val_labels)}")
+
+    # Combine train labels: main split + train-only
+    train_labels = train_labels_from_main + train_only_labels
+
+    print("\n" + "=" * 60)
+    print("DATASET SUMMARY")
+    print("=" * 60)
+    print(f"Training samples:   {len(train_labels)}")
+    print(f"  - From main:      {len(train_labels_from_main)}")
+    if train_only_labels:
+        print(f"  - Train-only:     {len(train_only_labels)}")
+    print(f"Validation samples: {len(val_labels)}")
+    print(f"Total samples:      {len(train_labels) + len(val_labels)}")
 
     # Calculate class weights for imbalanced edges
     class_weights = calculate_class_weights(train_labels)
@@ -99,7 +186,7 @@ def main():
         image_dir=image_dir,
         labels=val_labels,
         batch_size=BATCH_SIZE,
-        augment=True,  # Enable augmentation to test all orientations
+        augment=True,
         shuffle=False
     )
 
