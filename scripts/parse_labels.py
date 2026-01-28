@@ -2,17 +2,18 @@
 Parse tile labels from filename convention.
 Example: 'wcwcXm_1.jpeg' -> edges=[river,city,river,city], separated=True, monastery=True
 
-Input: raw_photos/*.jpg, *.jpeg
-Output: processed/labels.json
+Input: raw_photos/*.jpg, *.jpeg (configurable)
+Output: processed/labels.json (configurable)
 """
 
 import os
 import json
 import re
+import argparse
 from pathlib import Path
 from enums import EdgeType
 
-def parse_filename(filename: str) -> dict:
+def parse_filename(filename: str, namespace: str = None) -> dict:
     """
     Parse filename like 'cccgs_1.jpg' or 'wcwcXm.jpeg'.
 
@@ -20,6 +21,13 @@ def parse_filename(filename: str) -> dict:
     - Positions 1-4: edge types (c/r/w/g)
     - Optional modifiers: s (shield), m (monastery), X (separated)
     - Optional _N: duplicate counter
+
+    Args:
+        filename: Image filename
+        namespace: Optional namespace to prepend to filename (e.g., "expansion")
+
+    Returns:
+        Label dictionary with filename in format "namespace/filename" if namespace provided
     """
     stem = Path(filename).stem
 
@@ -46,8 +54,11 @@ def parse_filename(filename: str) -> dict:
     has_monastery = 'm' in modifiers
     has_separated = 'x' in modifiers
 
+    # Add namespace to filename if provided
+    namespaced_filename = f"{namespace}/{filename}" if namespace else filename
+
     return {
-        'filename': filename,
+        'filename': namespaced_filename,
         'edges': {
             'north': EdgeType.from_char(edge_codes[0]).value,
             'east': EdgeType.from_char(edge_codes[1]).value,
@@ -61,9 +72,70 @@ def parse_filename(filename: str) -> dict:
 
 
 def main():
-    raw_dir = Path('raw_photos')
-    output_file = Path('processed/labels.json')
+    parser = argparse.ArgumentParser(
+        description='Parse tile labels from filename convention',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Default usage (raw_photos -> processed/labels.json)
+  python parse_labels.py
+
+  # Custom input directory
+  python parse_labels.py --input-dir raw_photos_new
+
+  # Custom output file
+  python parse_labels.py --output-file my_labels.json
+
+  # With namespace (useful for organizing multiple data sources)
+  python parse_labels.py --namespace expansion
+
+  # Full custom
+  python parse_labels.py --input-dir data/tiles --output-file data/labels.json --namespace expansion
+        """
+    )
+
+    parser.add_argument(
+        '--input-dir',
+        type=str,
+        default='raw_photos',
+        help='Input directory containing tile images (default: raw_photos)'
+    )
+
+    parser.add_argument(
+        '--output-file',
+        type=str,
+        default='processed/labels.json',
+        help='Output JSON file path (default: processed/labels.json)'
+    )
+
+    parser.add_argument(
+        '--namespace',
+        type=str,
+        default=None,
+        help='Namespace to prepend to filenames (e.g., "expansion" -> "expansion/tile.jpg")'
+    )
+
+    args = parser.parse_args()
+
+    raw_dir = Path(args.input_dir)
+    output_file = Path(args.output_file)
+    namespace = args.namespace
     output_file.parent.mkdir(parents=True, exist_ok=True)
+
+    # Validate input directory
+    if not raw_dir.exists():
+        print(f"Error: Input directory '{raw_dir}' does not exist")
+        return
+
+    if not raw_dir.is_dir():
+        print(f"Error: '{raw_dir}' is not a directory")
+        return
+
+    print(f"Input directory: {raw_dir}")
+    print(f"Output file: {output_file}")
+    if namespace:
+        print(f"Namespace: {namespace}")
+    print()
 
     labels = []
     errors = []
@@ -74,9 +146,13 @@ def main():
     for ext in extensions:
         image_files.extend(raw_dir.glob(ext))
 
+    if not image_files:
+        print(f"Warning: No image files found in {raw_dir}")
+        return
+
     for img_file in sorted(image_files):
         try:
-            label = parse_filename(img_file.name)
+            label = parse_filename(img_file.name, namespace=namespace)
             labels.append(label)
 
             # Display parsed info
@@ -104,6 +180,10 @@ def main():
     print(f"Errors: {len(errors)}")
     print(f"Output: {output_file}")
 
+    if not labels:
+        print("\nNo valid labels found. Exiting.")
+        return
+
     # Edge distribution
     edge_counts = {e.name: 0 for e in EdgeType}
     for label in labels:
@@ -111,9 +191,10 @@ def main():
             edge_type = EdgeType(label['edges'][direction])
             edge_counts[edge_type.name] += 1
 
-    print(f"\nEdge distribution (total {sum(edge_counts.values())} edges):")
+    total_edges = sum(edge_counts.values())
+    print(f"\nEdge distribution (total {total_edges} edges):")
     for name, count in edge_counts.items():
-        pct = count / sum(edge_counts.values()) * 100
+        pct = count / total_edges * 100 if total_edges > 0 else 0
         print(f"  {name:6}: {count:4} ({pct:5.1f}%)")
 
     # Feature distribution

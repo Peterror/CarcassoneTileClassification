@@ -62,7 +62,7 @@ FIELD = 0, ROAD = 1, CITY = 2, RIVER = 3
 
 ## Target Metrics
 
-Edges >95%, Shield >95%, Monastery >98%, Separated >90%
+Edges >95%, Shield >95%, Monastery >98%, Separated >95%
 
 ## Notes
 
